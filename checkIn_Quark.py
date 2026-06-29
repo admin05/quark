@@ -28,16 +28,45 @@ Description:
 import os
 import re
 import sys
+from urllib.parse import quote
 
 import requests
 
 # 测试用环境变量
 # os.environ['COOKIE_QUARK'] = ''
 
-try:  # 异常捕捉
-    from utils.sendNotify import send  # 导入消息通知模块
-except Exception as err:  # 异常捕捉
-    print('%s\n❌加载通知服务失败~' % err)
+SCRIPT_NAME = '夸克自动签到'
+
+
+def send_bark(title, content):
+    '''
+    通过 Bark 推送运行结果。
+    环境变量 BARK 可以填写 Bark key，也可以填写 https://api.day.app/<key> 形式的基础地址。
+    '''
+    bark = os.environ.get('BARK', '').strip()
+    if not bark:
+        print('⚠️ 未配置 BARK 环境变量，跳过 Bark 推送')
+        return False
+
+    if bark.startswith(('http://', 'https://')):
+        base_url = bark.rstrip('/')
+    else:
+        base_url = f'https://api.day.app/{bark}'
+
+    # Bark GET URL 有长度限制，推送摘要即可，完整日志仍保留在控制台。
+    content = content.strip()
+    if len(content) > 3000:
+        content = content[:3000] + '\n...内容过长，已截断，请查看运行日志'
+
+    url = f'{base_url}/{quote(title, safe="")}/{quote(content, safe="")}'
+    try:
+        response = requests.get(url, timeout=15)
+        response.raise_for_status()
+        print('✅ Bark 推送成功')
+        return True
+    except Exception as err:
+        print(f'❌ Bark 推送失败: {err}')
+        return False
 
 
 # 获取环境变量
@@ -48,8 +77,9 @@ def get_env():
         cookie_list = re.split('\n|&&', os.environ.get('COOKIE_QUARK'))
     else:
         # 标准日志输出
-        print('❌未添加COOKIE_QUARK变量')
-        send('夸克自动签到', '❌未添加COOKIE_QUARK变量')
+        msg = '❌未添加COOKIE_QUARK变量'
+        print(msg)
+        send_bark(f'{SCRIPT_NAME} - 失败', msg)
         # 脚本退出
         sys.exit(0)
 
@@ -235,10 +265,8 @@ def main():
 
     print(msg)
 
-    try:
-        send('夸克自动签到', msg)
-    except Exception as err:
-        print('%s\n❌ 错误，请查看运行日志！' % err)
+    status = '失败' if '❌' in msg else '成功'
+    send_bark(f'{SCRIPT_NAME} - {status}', msg)
 
     return msg[:-1]
 

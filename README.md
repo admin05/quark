@@ -9,7 +9,7 @@
 - 支持从完整移动端活动 URL 中自动提取 `kps`、`sign`、`vcode` 参数。
 - 兼容旧版 `kps`、`sign`、`vcode` 分开填写的环境变量格式。
 - 输出网盘总容量、签到累计容量、今日签到状态和连签进度。
-- 如运行环境提供 `utils.sendNotify`，会尝试发送签到结果通知。
+- 支持通过 Bark 推送运行结果，适合部署在 Arcadia 定时任务中。
 
 ## 文件说明
 
@@ -91,13 +91,21 @@ python3 checkIn_Quark.py
 
 ## 通知
 
-脚本会尝试导入：
+脚本内置 Bark 推送支持，通过环境变量 `BARK` 读取 Bark key。
 
-```python
-from utils.sendNotify import send
+Arcadia 环境变量示例：
+
+```bash
+BARK=你的BarkKey
 ```
 
-如果运行环境中存在该通知模块，签到完成后会发送通知；如果不存在，会在日志中提示通知服务加载失败，不影响签到主流程。
+也可以填写完整 Bark 基础地址：
+
+```bash
+BARK=https://api.day.app/你的BarkKey
+```
+
+如果未配置 `BARK`，脚本会跳过推送并在日志中提示，不影响签到主流程。
 
 ## 安全提醒
 
