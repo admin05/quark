@@ -28,7 +28,7 @@ Description:
 import os
 import re
 import sys
-from urllib.parse import quote
+from urllib.parse import parse_qsl, quote, urlsplit
 
 import requests
 
@@ -36,6 +36,7 @@ import requests
 # os.environ['COOKIE_QUARK'] = ''
 
 SCRIPT_NAME = '夸克自动签到'
+REQUIRED_PARAMS = ('kps', 'sign', 'vcode')
 
 
 def send_bark(title, content):
@@ -86,6 +87,73 @@ def get_env():
     return cookie_list
 
 
+def describe_error(response_data):
+    '''
+    提取接口返回的错误信息，避免只显示笼统失败。
+    '''
+    if not isinstance(response_data, dict):
+        return str(response_data)
+
+    parts = []
+    for key in ('code', 'status', 'message', 'msg', 'error'):
+        value = response_data.get(key)
+        if value not in (None, ''):
+            parts.append(f'{key}={value}')
+
+    return '，'.join(parts) if parts else '接口未返回 data'
+
+
+def extract_params(value):
+    '''
+    从完整 URL 或查询字符串中提取所需参数。
+    '''
+    if not value:
+        return {}
+
+    parsed = urlsplit(value)
+    query_string = parsed.query if parsed.query else value
+
+    params = {}
+    for key, param_value in parse_qsl(query_string, keep_blank_values=True):
+        if key in ('kps', 'sign', 'vcode', 'user'):
+            params[key] = param_value
+
+    return params
+
+
+def parse_account(raw_account):
+    '''
+    兼容以下格式：
+    user=张三; url=https://...?...&kps=xxx&sign=yyy&vcode=zzz;
+    user=张三; kps=xxx; sign=yyy; vcode=zzz;
+    user=张三&kps=xxx&sign=yyy&vcode=zzz
+    '''
+    user_data = {}
+    raw_account = raw_account.strip()
+
+    for item in raw_account.split(';'):
+        item = item.strip()
+        if not item or '=' not in item:
+            continue
+
+        key, value = item.split('=', 1)
+        key = key.strip()
+        value = value.strip()
+
+        if key == 'url':
+            user_data['url'] = value
+            user_data.update(extract_params(value))
+        else:
+            user_data[key] = value
+
+    # 兼容 Arcadia 中直接填写 user=xx&kps=xx&sign=xx&vcode=xx 的情况。
+    if '&' in raw_account:
+        for key, value in extract_params(raw_account).items():
+            user_data.setdefault(key, value)
+
+    return user_data
+
+
 class Quark:
     '''
     Quark类封装了签到、领取签到奖励的方法
@@ -123,12 +191,12 @@ class Quark:
             "sign": self.param.get('sign'),
             "vcode": self.param.get('vcode')
         }
-        response = requests.get(url=url, params=querystring).json()
-        #print(response)
+        response = requests.get(url=url, params=querystring, timeout=20).json()
+        # print(response)
         if response.get("data"):
-            return response["data"]
+            return True, response["data"]
         else:
-            return False
+            return False, describe_error(response)
 
     def get_growth_sign(self):
         '''
@@ -144,12 +212,12 @@ class Quark:
             "vcode": self.param.get('vcode')
         }
         data = {"sign_cyclic": True}
-        response = requests.post(url=url, json=data, params=querystring).json()
-        #print(response)
+        response = requests.post(url=url, json=data, params=querystring, timeout=20).json()
+        # print(response)
         if response.get("data"):
             return True, response["data"]["sign_daily_reward"]
         else:
-            return False, response["message"]
+            return False, describe_error(response)
 
     def queryBalance(self):
         '''
@@ -160,7 +228,7 @@ class Quark:
             "moduleCode": "1f3563d38896438db994f118d4ff53cb",
             "kps": self.param.get('kps'),
         }
-        response = requests.get(url=url, params=querystring).json()
+        response = requests.get(url=url, params=querystring, timeout=20).json()
         # print(response)
         if response.get("data"):
             return response["data"]["balance"]
@@ -173,9 +241,13 @@ class Quark:
         :return: 返回一个字符串，包含签到结果
         '''
         log = ""
+        missing = [key for key in REQUIRED_PARAMS if not self.param.get(key)]
+        if missing:
+            return f"❌ 配置异常: 缺少参数 {', '.join(missing)}，请重新检查 COOKIE_QUARK\n"
+
         # 每日领空间
-        growth_info = self.get_growth_info()
-        if growth_info:
+        ok, growth_info = self.get_growth_info()
+        if ok:
             log += (
                 f" {'88VIP' if growth_info['88VIP'] else '普通用户'} {self.param.get('user')}\n"
                 f"💾 网盘总容量：{self.convert_bytes(growth_info['total_capacity'])}，"
@@ -199,34 +271,9 @@ class Quark:
                 else:
                     log += f"❌ 签到异常: {sign_return}\n"
         else:
-            log += f"❌ 签到异常: 获取成长信息失败\n"
+            log += f"❌ 签到异常: 获取成长信息失败，{growth_info}\n"
 
         return log
-
-
-def extract_params(url):
-    '''
-    从URL中提取所需的参数
-    :param url: 包含参数的URL
-    :return: 返回一个字典，包含所需的参数
-    '''
-    # 提取URL中的查询参数部分（?后面的内容）
-    query_start = url.find('?')
-    query_string = url[query_start + 1:] if query_start != -1 else ''
-
-    # 解析查询参数
-    params = {}
-    for param in query_string.split('&'):
-        if '=' in param:
-            key, value = param.split('=', 1)
-            params[key] = value
-
-    # 返回所需的参数
-    return {
-        'kps': params.get('kps', ''),
-        'sign': params.get('sign', ''),
-        'vcode': params.get('vcode', '')
-    }
 
 
 def main():
@@ -242,16 +289,7 @@ def main():
 
     i = 0
     while i < len(cookie_quark):
-        # 获取user_data参数
-        user_data = {}  # 用户信息
-        for a in cookie_quark[i].replace(" ", "").split(';'):
-            if not a == '':
-                user_data.update({a[0:a.index('=')]: a[a.index('=') + 1:]})
-
-        # 从url参数中提取额外信息
-        if 'url' in user_data:
-            url_params = extract_params(user_data['url'])
-            user_data.update(url_params)
+        user_data = parse_account(cookie_quark[i])
         # print(user_data)
 
         # 开始任务

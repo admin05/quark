@@ -47,6 +47,12 @@ export COOKIE_QUARK='user=账号备注; url=https://drive-m.quark.cn/1/clouddriv
 export COOKIE_QUARK='user=账号备注; kps=xxx; sign=xxx; vcode=xxx;'
 ```
 
+Arcadia 中也可以直接使用 `&` 分隔：
+
+```bash
+COOKIE_QUARK=user=账号备注&kps=xxx&sign=xxx&vcode=xxx
+```
+
 ### 多账号
 
 多个账号可以用换行或 `&&` 分隔：
@@ -106,6 +112,17 @@ BARK=https://api.day.app/你的BarkKey
 ```
 
 如果未配置 `BARK`，脚本会跳过推送并在日志中提示，不影响签到主流程。
+
+## 常见问题
+
+### 获取成长信息失败
+
+脚本会在失败日志后输出夸克接口返回的 `code`、`message` 或 `msg`。常见原因包括：
+
+- `COOKIE_QUARK` 缺少 `kps`、`sign` 或 `vcode`。
+- 抓包参数已经过期，需要重新获取完整活动 URL。
+- 环境变量中多账号分隔格式不正确。
+- 夸克接口临时变更或网络访问失败。
 
 ## 安全提醒
 
